@@ -676,7 +676,9 @@
       } catch (e) { /* storage can be unavailable in some popups */ }
     };
     addEventListener('storage', follow);
-    setInterval(follow, 1500);
+    // The storage event brings every change at once; the timer is only a safety net. A dozen
+    // hidden menus run this on the main window's thread, so it stays slow.
+    setInterval(follow, 6000);
     if (document.body) follow(); else addEventListener('DOMContentLoaded', follow);
     return;
   }

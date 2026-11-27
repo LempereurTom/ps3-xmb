@@ -19,7 +19,8 @@
  * behind it makes the browser blur every pane again. The wave always stays BEHIND Steam (on
  * top it crossed the game art). On the desktop it is never redrawn while it moves: two layers
  * are painted once, a little wider than the window, and drift and sway by CSS transform (the
- * GPU moves them, smooth at the screen's rate, nothing on the main thread, nothing uploaded).
+ * GPU moves them, nothing redrawn, nothing uploaded), stepped 20 times a second rather than at
+ * the screen's rate: each step makes the GPU blur the glass again (see wake()).
  * Two layers at different speeds give back the PS3's rolling motion. The glass blur is lighter
  * meanwhile (14 px instead of 30). In Big Picture (no backdrop blur) the wave is drawn live at
  * 30 fps. Everything stops while the window is hidden or unfocused (you are playing) and under
@@ -76,8 +77,20 @@
   //   ps3-colour        the colour in use ('original' or a COLOURS name)
   //   ps3-colour-theme  the condition's value last seen, so a change made there is noticed
   const COLOUR_KEY = 'ps3-colour', THEME_KEY = 'ps3-colour-theme';
+  // Only the main windows (desktop, Big Picture) read the condition: menus, the sign-in window
+  // and the shared context may not have the theme's stylesheets, and a window that saw another
+  // value would write it back, the main one again, and so on — a storage ping-pong that froze
+  // Steam. They only read the colour in use.
+  // A colour heard from another window is only shown, never answered (see below).
+  let heard = false;
+  const hear = fn => e => {
+    if (e.key !== COLOUR_KEY) return;
+    heard = true;
+    try { fn(); } finally { heard = false; }
+  };
   function sharedColour(theme) {
     try {
+      if (!started || heard) return localStorage.getItem(COLOUR_KEY) || theme;
       const seen = localStorage.getItem(THEME_KEY);
       let colour = localStorage.getItem(COLOUR_KEY);
       if (seen === null) {
@@ -245,10 +258,34 @@
     last = time;
     front.draw(t);
   }
-  // Desktop: the CSS drift stops while Steam is hidden or unfocused (html.ps3-paused).
+  // Desktop drift. As a CSS animation it was composited at the screen's rate (280 times a second
+  // on a 280 Hz screen) and the GPU blurred the glass again each time: 13.7 % of the GPU in the
+  // library, for layers that move about 6 pixels a second. Here the transform is set 20 times a
+  // second instead (0.3 px a step, which the eye cannot tell from the screen's rate): 1.6 % of
+  // the GPU, about 0.7 ms of main thread a step. Both layers sway back and forth (26 s and 37 s
+  // each way, eased), and stop while Steam is hidden or unfocused and under Glass Dusk's still.
+  const TICK = 50;
+  let ticker = 0, ticked = 0, driftTime = 0;
+  const sway = (seconds, period) => (1 - Math.cos(Math.PI * seconds / period)) / 2;   // 0 → 1 → 0, eased
+  const tick = () => {
+    const now = performance.now();
+    driftTime += Math.min(200, now - (ticked || now)) / 1000;
+    ticked = now;
+    const a = sway(driftTime, 26), b = sway(driftTime, 37);
+    canvas.style.transform = `translate3d(${(-4 + 8 * a).toFixed(3)}vw, ${(-1.5 + 3.5 * a).toFixed(3)}vh, 0) scaleY(${(0.92 + 0.16 * a).toFixed(4)})`;
+    canvas2.style.transform = `translate3d(${(5 - 10 * b).toFixed(3)}vw, ${(2.5 - 4 * b).toFixed(3)}vh, 0) scaleY(${(1.06 - 0.12 * b).toFixed(4)}) rotate(${(0.7 - 1.4 * b).toFixed(3)}deg)`;
+  };
+  const moving = () => drifting() && !document.hidden && document.hasFocus() && !root.classList.contains('gd-still');
   const wake = () => {
     root.classList.toggle('ps3-paused', document.hidden || !document.hasFocus());
     if (!frame && running()) { last = 0; frame = requestAnimationFrame(loop); }
+    if (bpm) return;
+    if (moving()) { if (!ticker) { ticked = 0; tick(); ticker = setInterval(tick, TICK); } }
+    else {
+      if (ticker) { clearInterval(ticker); ticker = 0; }
+      // Drift off (still wave, no wave, PS3 off): the layer goes back to its place.
+      if (!drifting() && canvas.style.transform) canvas.style.transform = canvas2.style.transform = '';
+    }
   };
 
   // Keep our layers beside Glass Dusk's art layer: the wave right after #gd-art (over the art),
@@ -317,7 +354,7 @@
     };
     apply();
     setInterval(apply, 5 * 60 * 1000);
-    addEventListener('storage', e => { if (e.key === COLOUR_KEY) apply(); });
+    addEventListener('storage', hear(apply));
   }
 
   // Steam can create the Big Picture window long before it is opened, and build its content
@@ -338,6 +375,9 @@
     if (popup || !(body.classList.contains('DesktopUI') || (bpm && host()))) {
       // Menus and dialogs wear the PS3 accent meanwhile; they never become a main window.
       if (++tries === 10 && !accentStarted) { accentStarted = true; accentOnly(); }
+      // A popup menu never becomes a main window: once it wears the accent, it stops looking.
+      // (Steam keeps a dozen of them alive, all on the main windows' thread.)
+      if (popup && accentStarted) return;
       setTimeout(start, tries < 25 ? 400 : 1000);
       return;
     }
@@ -345,7 +385,7 @@
     refresh();
     setInterval(refresh, 60 * 1000);
     // A colour picked in another window (the XMB in Big Picture) shows here at once.
-    addEventListener('storage', e => { if (e.key === COLOUR_KEY) refresh(); });
+    addEventListener('storage', hear(refresh));
     // dusk.js mounts its art layer itself: follow it, and in Big Picture look again every second
     // in case Steam rebuilt its root.
     new MutationObserver(mount).observe(host(), { childList: true });

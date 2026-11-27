@@ -13,4 +13,4 @@ ws.addEventListener('message', e => {
   const msg = JSON.parse(e.data);
   if (msg.id === 1) { console.log(JSON.stringify(msg.result?.result?.value ?? msg.result, null, 1)); ws.close(); process.exit(0); }
 });
-setTimeout(() => { console.log('timeout'); process.exit(2); }, 15000);
+setTimeout(() => { console.log('timeout'); process.exit(2); }, Number(process.env.CDP_TIMEOUT || 15000));

@@ -26,8 +26,13 @@ for (const mode of ['live', 'still']) {
   await page.evaluate(() => { const c = document.getElementById('ps3-wave'); window.__draws = 0; const ctx = c.getContext('2d'); const o = ctx.clearRect.bind(ctx); ctx.clearRect = (...a) => { window.__draws++; return o(...a); }; });
   await page.waitForTimeout(2000);
   draws[mode] = await page.evaluate(() => window.__draws);
-  if (mode === 'live') drift = await page.evaluate(() => ({ a: getComputedStyle(document.getElementById('ps3-wave')).animationName,
-    b: getComputedStyle(document.getElementById('ps3-wave-2') || document.body).animationName, wide: document.getElementById('ps3-wave').getBoundingClientRect().width / innerWidth }));
+  if (mode === 'live') drift = await page.evaluate(async () => {
+    const a = document.getElementById('ps3-wave'), b = document.getElementById('ps3-wave-2');
+    const before = [a.style.transform, b?.style.transform];
+    await new Promise(r => setTimeout(r, 400));
+    return { moved: a.style.transform !== before[0] && b?.style.transform !== before[1], css: getComputedStyle(a).animationName,
+      wide: a.getBoundingClientRect().width / innerWidth };
+  });
   if (mode === 'live') assert_top = await page.evaluate(() => { const w = document.getElementById('ps3-wave'); const steam = document.getElementById('popup_target');
     return { z: getComputedStyle(w).zIndex, steamZ: getComputedStyle(steam).zIndex, blur: getComputedStyle(document.documentElement).getPropertyValue('--gd-blur').trim() }; });
   console.log('draws in 2s', mode, draws[mode]);
@@ -35,7 +40,8 @@ for (const mode of ['live', 'still']) {
 const assert = (await import('node:assert/strict')).default;
 assert.deepEqual(errors, []);
 assert.equal(draws.live, 0, 'the desktop wave is never redrawn while it moves');
-assert.deepEqual([drift.a, drift.b], ['ps3-drift-a', 'ps3-drift-b'], 'two layers drift by CSS');
+assert.ok(drift.moved, 'both layers drift (transform set by ps3.js)');
+assert.equal(drift.css, 'none', 'no CSS animation: it was composited at the screen rate');
 assert.ok(Math.abs(drift.wide - 1.4) < 0.05, 'layers wider than the window');
 assert.equal(draws.still, 0, 'still wave draws nothing per frame');
 assert.ok(Number(assert_top.z) < Number(assert_top.steamZ), 'the wave stays behind Steam, never over the game art');
