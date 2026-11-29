@@ -16,6 +16,8 @@
 <script>
   const q = new URLSearchParams(location.search);
   document.getElementById('opts').textContent = q.get('css') || '';
+  // The test browser has no GPU: ?light keeps ps3.js's light mode, otherwise it is told the GPU is there.
+  if (!q.has('light')) window.__ps3AssumeGpu = true;
   if (q.has('art')) { const a = document.getElementById('gd-art'); a.style.backgroundImage = 'url(https://shared.steamstatic.com/store_item_assets/steam/apps/620/library_hero.jpg)'; a.classList.add('on'); }
   window.addEventListener('error', e => document.title = 'ERREUR ' + e.message);
 </script>

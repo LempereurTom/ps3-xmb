@@ -65,6 +65,60 @@
   const artId = () => (bpm ? 'gd-bpm-bg' : 'gd-art');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+  // LIGHT MODE — Steam can draw its windows without the GPU (Settings → Interface → «GPU
+  // accelerated rendering in web views» off, or a driver Chromium does not trust). Then every
+  // frame is composited by the CPU: with the blurred game art (blur 60 px over the whole
+  // window), the glass's backdrop blur and a moving wave, one frame took 160–180 ms and a click
+  // waited 250–950 ms for the screen to change. In that case (html.ps3-soft) the wave stands
+  // still, the glass keeps its tint without the blur, and the game art is drawn into a 64 × 36
+  // canvas that the window stretches: a blur for free, in place of the 60 px filter.
+  let soft = false;
+  const software = () => {
+    if (window.__ps3AssumeGpu) return false;   // the test page (desktop-theme/test/harness.html)
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (!gl) return true;
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|software|llvmpipe|Basic Render/i.test(name);
+    } catch { return true; }
+  };
+  const softArt = document.createElement('canvas');
+  softArt.id = 'ps3-soft-art';
+  softArt.width = 64; softArt.height = 36;
+  let softSrc = '', artWatch = null, watchedArt = null;
+  // Follows Glass Dusk's art layer (#gd-art): its picture and whether it shows. Never moves a
+  // node (mount() places the canvas), so it cannot fight mount()'s observer.
+  function syncSoftArt() {
+    const art = document.getElementById(artId());
+    if (!soft || !art) return;
+    if (watchedArt !== art) {
+      artWatch?.disconnect();
+      artWatch = new MutationObserver(syncSoftArt);
+      artWatch.observe(art, { attributes: true, attributeFilter: ['style', 'class'] });
+      watchedArt = art;
+    }
+    softArt.classList.toggle('on', art.classList.contains('on'));
+    const m = /url\(["']?(.*?)["']?\)/.exec(art.style.backgroundImage || '');
+    const src = m ? m[1] : '';
+    if (src === softSrc) return;
+    softSrc = src;
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      if (softSrc !== src) return;
+      const ctx = softArt.getContext('2d');
+      // cover: crop the picture to the canvas's shape, as background-size: cover does
+      const w = softArt.width, h = softArt.height, k = Math.max(w / img.width, h / img.height);
+      const sw = w / k, sh = h / k;
+      ctx.filter = 'blur(1.5px) saturate(1.4) brightness(.4)';
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, -3, -3, w + 6, h + 6);
+    };
+    img.src = src;
+  }
+
   // Glass Dusk removes its inline accent while the accent is locked, so the PS3 accent is a
   // stylesheet rule (html:root outranks css/root.css's :root) and never fights js/dusk.js.
   const accentSheet = document.createElement('style');
@@ -120,7 +174,8 @@
     settings.wave = ['still', 'off'].includes(prop('--ps3-wave')) ? prop('--ps3-wave') : 'live';
     settings.under = prop('--ps3-wave-under') === '1';
     const motionOff = prop('--gd-motion') === 'off' || reduceMotion.matches;
-    if (settings.wave === 'live' && motionOff) settings.wave = 'still';
+    if (settings.wave === 'live' && (motionOff || soft)) settings.wave = 'still';
+    root.classList.toggle('ps3-soft', soft && !bpm);
     root.classList.toggle('ps3-on', settings.on);
     root.classList.toggle('ps3-glass', prop('--ps3-glass') !== 'own');
     root.classList.toggle('ps3-wave-off', !settings.on || settings.wave === 'off');
@@ -300,7 +355,8 @@
     // already right, so the MutationObserver that calls mount() settles after one pass.
     const below = drifting() ? [canvas2, canvas] : [canvas];
     if (!drifting() && canvas2.parentNode) canvas2.remove();
-    const layers = !art ? [...below, night] : settings.under ? [...below, art, night] : [art, ...below, night];
+    const artLayers = !art ? [] : soft && !bpm ? [art, softArt] : [art];
+    const layers = !art ? [...below, night] : settings.under ? [...below, ...artLayers, night] : [...artLayers, ...below, night];
     const order = bpm ? [ground, ...layers] : layers;
     const inPlace = order.every((node, i) => node.parentNode === parent && (i === 0 ? parent.firstChild === node || (!bpm && art) : order[i - 1].nextSibling === node));
     if (inPlace) return;
@@ -340,6 +396,7 @@
   function refresh() {
     readSettings();
     mount();
+    syncSoftArt();
     resize();
     wake();
   }
@@ -389,7 +446,9 @@
       return;
     }
     started = true;
+    soft = software();
     refresh();
+    syncSoftArt();
     setInterval(refresh, 60 * 1000);
     // A colour picked in another window (the XMB in Big Picture) shows here at once.
     addEventListener('storage', hear(refresh));

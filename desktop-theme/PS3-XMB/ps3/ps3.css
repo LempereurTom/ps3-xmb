@@ -73,3 +73,15 @@ html.ps3-on .gd-num { text-shadow: 0 0 10px rgba(255, 255, 255, .35); }
 
 /* Focus ring: PS3 white glow around whatever the keyboard or controller is on. */
 html.ps3-on body.DesktopUI :focus-visible { outline: 1px solid rgba(255, 255, 255, .85) !important; outline-offset: 2px; }
+
+/* LIGHT MODE (html.ps3-soft, set by ps3.js when Steam draws without the GPU — see LIGHT MODE
+   there): the 60 px blur of the game art and the glass's backdrop blur are what made each frame
+   cost 160 ms of CPU. The art shows through a tiny canvas the window stretches instead, and
+   the glass keeps its tint without the blur. */
+#ps3-soft-art { display: none; }
+html.ps3-soft #gd-art { visibility: hidden !important; }
+html.ps3-soft #ps3-soft-art {
+  display: block; position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+  transform: scale(1.25); opacity: 0; transition: opacity .3s ease-out; }
+html.ps3-soft #ps3-soft-art.on { opacity: .55; }
+html.ps3-soft *, html.ps3-soft *::before, html.ps3-soft *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

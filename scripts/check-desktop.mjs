@@ -37,7 +37,24 @@ for (const mode of ['live', 'still']) {
     return { z: getComputedStyle(w).zIndex, steamZ: getComputedStyle(steam).zIndex, blur: getComputedStyle(document.documentElement).getPropertyValue('--gd-blur').trim() }; });
   console.log('draws in 2s', mode, draws[mode]);
 }
+// Light mode (no GPU, as in this test browser): still wave, art in a tiny canvas, no glass blur.
+await page.goto('http://127.0.0.1:5173/desktop-theme/test/harness.html?light');
+await page.waitForTimeout(600);
+// a picture from the same origin, so the test can read the canvas back
+await page.evaluate(() => { const a = document.getElementById('gd-art'); a.style.backgroundImage = 'url(/desktop-theme/PS3-XMB/images/ps3-header.jpg)'; a.classList.add('on'); });
+await page.waitForTimeout(900);
+const light = await page.evaluate(() => {
+  const soft = document.getElementById('ps3-soft-art');
+  const px = soft ? [...soft.getContext('2d').getImageData(32, 18, 1, 1).data] : [];
+  return { soft: document.documentElement.classList.contains('ps3-soft'), drift: document.documentElement.classList.contains('ps3-drift'),
+    artHidden: getComputedStyle(document.getElementById('gd-art')).visibility === 'hidden', canvasOn: soft?.classList.contains('on'),
+    painted: px[3] > 0, blur: getComputedStyle(document.querySelector('.pane')).backdropFilter };
+});
+console.log('light mode', JSON.stringify(light));
 const assert = (await import('node:assert/strict')).default;
+assert.ok(light.soft && !light.drift, 'no GPU: light mode, the wave stands still');
+assert.ok(light.artHidden && light.canvasOn && light.painted, 'no GPU: the game art is drawn in the small canvas');
+assert.equal(light.blur, 'none', 'no GPU: the glass has no backdrop blur');
 assert.deepEqual(errors, []);
 assert.equal(draws.live, 0, 'the desktop wave is never redrawn while it moves');
 assert.ok(drift.moved, 'both layers drift (transform set by ps3.js)');
