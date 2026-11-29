@@ -72,6 +72,13 @@
   // waited 250–950 ms for the screen to change. In that case (html.ps3-soft) the wave stands
   // still, the glass keeps its tint without the blur, and the game art is drawn into a 64 × 36
   // canvas that the window stretches: a blur for free, in place of the 60 px filter.
+  //
+  // THE ART LAYER, ALWAYS (html.ps3-artc) — custom library art can be an animated WebP or APNG of
+  // 25–40 MB. Glass Dusk's layer showed it again over the whole window (2400 × 1290, blurred),
+  // so its frames were decoded at that size without end, and a game page's own header (the
+  // same file) stayed empty for about 2.5 s waiting for the decoders. So the layer is always
+  // one still frame: decoded off the main thread once the page has drawn, shrunk, painted
+  // into the canvas — with or without the GPU.
   let soft = false;
   const software = () => {
     if (window.__ps3AssumeGpu) return false;   // the test page (desktop-theme/test/harness.html)
@@ -84,6 +91,7 @@
       return /SwiftShader|software|llvmpipe|Basic Render/i.test(name);
     } catch { return true; }
   };
+  const artCanvas = () => !bpm && settings.on;   // Big Picture keeps its own art layer (#gd-bpm-bg)
   const softArt = document.createElement('canvas');
   softArt.id = 'ps3-soft-art';
   softArt.width = 64; softArt.height = 36;
@@ -92,7 +100,7 @@
   // node (mount() places the canvas), so it cannot fight mount()'s observer.
   function syncSoftArt() {
     const art = document.getElementById(artId());
-    if (!soft || !art) return;
+    if (!artCanvas() || !art) return;
     if (watchedArt !== art) {
       artWatch?.disconnect();
       artWatch = new MutationObserver(syncSoftArt);
@@ -105,18 +113,26 @@
     if (src === softSrc) return;
     softSrc = src;
     if (!src) return;
-    const img = new Image();
-    img.onload = () => {
+    const paintFrom = async () => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();                                  // off the main thread
       if (softSrc !== src) return;
-      const ctx = softArt.getContext('2d');
-      // cover: crop the picture to the canvas's shape, as background-size: cover does
-      const w = softArt.width, h = softArt.height, k = Math.max(w / img.width, h / img.height);
+      const w = softArt.width, h = softArt.height, k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
       const sw = w / k, sh = h / k;
+      // one still frame, already small: drawing it costs nothing, whatever the file was
+      const frame = await createImageBitmap(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh,
+        { resizeWidth: w * 2, resizeHeight: h * 2, resizeQuality: 'low' });
+      if (softSrc !== src) { frame.close(); return; }
+      const ctx = softArt.getContext('2d');
       ctx.filter = 'blur(1.5px) saturate(1.4) brightness(.4)';
       ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, -3, -3, w + 6, h + 6);
+      ctx.drawImage(frame, -3, -3, w + 6, h + 6);
+      frame.close();
     };
-    img.src = src;
+    // After the page's own pictures: the background can wait a moment, the header cannot.
+    const later = window.requestIdleCallback || (fn => setTimeout(fn, 200));
+    later(() => { paintFrom().catch(() => { /* a picture that does not decode: keep the last one */ }); }, { timeout: 1200 });
   }
 
   // Glass Dusk removes its inline accent while the accent is locked, so the PS3 accent is a
@@ -176,6 +192,7 @@
     const motionOff = prop('--gd-motion') === 'off' || reduceMotion.matches;
     if (settings.wave === 'live' && (motionOff || soft)) settings.wave = 'still';
     root.classList.toggle('ps3-soft', soft && !bpm);
+    root.classList.toggle('ps3-artc', artCanvas());
     root.classList.toggle('ps3-on', settings.on);
     root.classList.toggle('ps3-glass', prop('--ps3-glass') !== 'own');
     root.classList.toggle('ps3-wave-off', !settings.on || settings.wave === 'off');
@@ -355,9 +372,12 @@
     // already right, so the MutationObserver that calls mount() settles after one pass.
     const below = drifting() ? [canvas2, canvas] : [canvas];
     if (!drifting() && canvas2.parentNode) canvas2.remove();
-    const artLayers = !art ? [] : soft && !bpm ? [art, softArt] : [art];
+    const artLayers = !art ? [] : artCanvas() ? [art, softArt] : [art];
+    if (!artCanvas() && softArt.parentNode) softArt.remove();
     const layers = !art ? [...below, night] : settings.under ? [...below, ...artLayers, night] : [...artLayers, ...below, night];
     const order = bpm ? [ground, ...layers] : layers;
+    // Glass Dusk may build its art layer after start(): follow it from the moment it exists.
+    if (art && watchedArt !== art) syncSoftArt();
     const inPlace = order.every((node, i) => node.parentNode === parent && (i === 0 ? parent.firstChild === node || (!bpm && art) : order[i - 1].nextSibling === node));
     if (inPlace) return;
     // Rebuild the sequence: the first layer where it must be, each next one right after.
