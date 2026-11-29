@@ -10,19 +10,14 @@
    only. They are picked by their mount points, and inside by what the carousel library and
    the accessibility attributes name. */
 
-/* A deal is a picture with its price under it. The small ones come two to a column with
-   a gap left over by their fixed shape: here they share the column's height evenly and the
-   picture is cropped a little at the sides instead. */
-[data-gd-discounts-and-events] .carousel__inner-slide > div > div { gap: 18px !important; justify-content: flex-start !important; }
-[data-gd-discounts-and-events] .carousel__inner-slide > div > div > div { flex: 1 1 0 !important; min-height: 0; }
+/* A deal is a picture with its price under it. Steam lays the slides out itself (one tall
+   deal, two-to-a-column small ones, or a 3 × 2 grid): its sizes and the pictures' own aspect
+   ratios are kept. (Forcing the small ones to share their column's height collapsed every
+   picture to 0 px once Steam reshaped the block, leaving only the prices.) */
 [data-gd-discounts-and-events] .carousel__inner-slide a > div:first-child {
-  flex: 1 1 0 !important;
-  min-height: 0;
-  aspect-ratio: auto !important;
   border-radius: var(--gd-r-md) !important;
   transition: transform .16s ease, box-shadow .16s ease;
 }
-[data-gd-discounts-and-events] .carousel__inner-slide a > div:first-child > img { width: 100% !important; height: 100% !important; }
 [data-gd-discounts-and-events] .carousel__inner-slide a:hover > div:first-child {
   transform: translateY(-3px);
   box-shadow: 0 18px 34px -18px rgba(0, 0, 0, .8);

@@ -371,8 +371,15 @@
     // Popup menus (the tray menu, the top bar's menus) and toasts carry DesktopUI too, but they are
     // sized to their menu: the wave's layers, unstyled there, pushed the tray menu 400 px down and
     // cut off its last items (Quit…). They only take the accent.
-    const popup = /ContextMenuPopupBody|DesktopToastContainer/.test(body.className) || root.classList.contains('ContextMenuPopup');
-    if (popup || !(body.classList.contains('DesktopUI') || (bpm && host()))) {
+    // The same went for every other client window (game Properties, dialogs, the friends list):
+    // ps3.css is not loaded there, and the unstyled layers pushed their content out of sight. On
+    // the desktop only Steam's main window gets the wave; the others wear the accent.
+    // Millennium names each window on <html> (MillenniumWindow_…); until it has, keep looking.
+    const named = /MillenniumWindow_/.test(root.className);
+    const mainWindow = root.classList.contains('MillenniumWindow_MainSteamWindow');
+    const popup = /ContextMenuPopupBody|DesktopToastContainer/.test(body.className) || root.classList.contains('ContextMenuPopup') ||
+      (!bpm && named && !mainWindow);
+    if (popup || !((body.classList.contains('DesktopUI') && mainWindow) || (bpm && host()))) {
       // Menus and dialogs wear the PS3 accent meanwhile; they never become a main window.
       if (++tries === 10 && !accentStarted) { accentStarted = true; accentOnly(); }
       // A popup menu never becomes a main window: once it wears the accent, it stops looking.
